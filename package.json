@@ -1,0 +1,41 @@
+{
+    "name": "desktop-dog-pet",
+    "version": "1.0.0",
+    "description": "Desktop pet dog",
+    "main": "main.js",
+    "scripts": {
+        "start": "electron .",
+        "build": "electron-builder",
+        "build:mac": "electron-builder --mac",
+        "build:win": "electron-builder --win",
+        "build:linux": "electron-builder --linux"
+    },
+    "dependencies": {
+        "electron": "^28.0.0"
+    },
+    "devDependencies": {
+        "electron-builder": "^24.9.1"
+    },
+    "build": {
+        "appId": "com.mypet.desktop",
+        "productName": "MyPet",
+        "mac": {
+            "category": "public.app-category.games"
+        },
+        "win": {
+            "target": "nsis"
+        },
+        "linux": {
+            "target": "AppImage"
+        },
+        "directories": {
+            "output": "release"
+        },
+        "files": [
+            "main.js",
+            "index.html",
+            "Generated Image February 24, 2026 - 2_25PM.jpg-Photoroom.png",
+            "dog_frames_index.json"
+        ]
+    }
+}

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            /* Prevent scrollbars */
+            width: 100vw;
+            height: 100vh;
+            background: transparent !important;
+        }
+
+        /* We display the dog sprite using background and dimensions */
+        #dog {
+            position: absolute;
+            background-repeat: no-repeat;
+            image-rendering: pixelated;
+            /* To keep pixel art sharp if scaled */
+        }
+    </style>
+</head>
+
+<body>
+    <div id="dog"></div>
+    <script>
+        const fs = require('fs');
+        const path = require('path');
+
+        // Using the image uploaded by the user
+        const imagePath = 'Generated Image February 24, 2026 - 2_25PM.jpg-Photoroom.png';
+        const petDiv = document.getElementById('dog');
+
+        const img = new Image();
+        img.src = imagePath;
+        img.onload = () => {
+            // 1. Analyze the Sprite Sheet using Canvas
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = img.width;
+            canvas.height = img.height;
+            ctx.drawImage(img, 0, 0);
+
+            const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const data = imgData.data;
+
+            // Find horizontal boundaries (y-axis)
+            let rows_with_pixels = [];
+            for (let y = 0; y < canvas.height; y++) {
+                let hasPixel = false;
+                for (let x = 0; x < canvas.width; x++) {
+                    // Alpha channel > 0 means a non-transparent pixel
+                    if (data[(y * canvas.width + x) * 4 + 3] > 0) {
+                        hasPixel = true; break;
+                    }
+                }
+                if (hasPixel) rows_with_pixels.push(y);
+            }
+
+            let row_blocks = [];
+            if (rows_with_pixels.length > 0) {
+                let start = rows_with_pixels[0];
+                let prev = start;
+                for (let i = 1; i < rows_with_pixels.length; i++) {
+                    let y = rows_with_pixels[i];
+                    if (y !== prev + 1) {
+                        row_blocks.push([start, prev]);
+                        start = y;
+                    }
+                    prev = y;
+                }
+                row_blocks.push([start, prev]);
+            }
+
+            // Inside each row boundary, find exact frames
+            let allFrames = [];
+            let sequences = [];
+
+            for (let r of row_blocks) {
+                let r_start = r[0];
+                let r_end = r[1];
+                let cols_with_pixels = [];
+                for (let x = 0; x < canvas.width; x++) {
+                    let hasPixel = false;
+                    for (let y = r_start; y <= r_end; y++) {
+                        if (data[(y * canvas.width + x) * 4 + 3] > 0) {
+                            hasPixel = true; break;
+                        }
+                    }
+                    if (hasPixel) cols_with_pixels.push(x);
+                }
+
+                if (cols_with_pixels.length === 0) continue;
+
+                let c_start = cols_with_pixels[0];
+                let c_prev = c_start;
+                let rowFrames = [];
+                for (let i = 1; i < cols_with_pixels.length; i++) {
+                    let x = cols_with_pixels[i];
+                    if (x !== c_prev + 1) {
+                        let frame = { x: c_start, y: r_start, w: (c_prev - c_start) + 1, h: (r_end - r_start) + 1 };
+                        rowFrames.push(frame);
+                        allFrames.push(frame);
+                        c_start = x;
+                    }
+                    c_prev = x;
+                }
+                let lastFrame = { x: c_start, y: r_start, w: (c_prev - c_start) + 1, h: (r_end - r_start) + 1 };
+                rowFrames.push(lastFrame);
+                allFrames.push(lastFrame);
+                sequences.push(rowFrames);
+            }
+
+            // Save indexing JSON (Requirement #1)
+            let jsonResult = {
+                image: imagePath,
+                width: img.width,
+                height: img.height,
+                totalFrames: allFrames.length,
+                frames: allFrames
+            };
+
+            try {
+                fs.writeFileSync('dog_frames_index.json', JSON.stringify(jsonResult, null, 2));
+            } catch (err) {
+                console.error("Could not write frame json:", err);
+            }
+
+            // 2. Play Desktop Pet Animation (Requirement #2)
+            // The JSON logic created 'sequences' which contains frames per row
+            // Filter valid sequences that contain actual walk frames
+            let validSequences = sequences.filter(seq => seq.length >= 3);
+
+            // Map rows based on the sprite sheet layout you provided
+            let anims = {
+                down: validSequences[0] || allFrames, // Row 1: Down
+                left: validSequences[1] || allFrames, // Row 2: Left
+                right: validSequences[2] || allFrames, // Row 3: Right
+                up: validSequences[3] || allFrames // Row 4: Up
+            };
+
+            let walkFrames = anims.down;
+            let currentFrameIdx = 0;
+            let dogX = window.innerWidth / 2;
+            let dogY = window.innerHeight / 2;
+            let currentDirStr = 'down';
+            let speed = 6;
+
+            function setRandomDirection() {
+                const dirs = ['down', 'left', 'right', 'up'];
+                currentDirStr = dirs[Math.floor(Math.random() * dirs.length)];
+
+                // If the new direction is left, we use the right animation frames
+                if (currentDirStr === 'left') {
+                    walkFrames = anims.right;
+                } else {
+                    walkFrames = anims[currentDirStr];
+                }
+
+                currentFrameIdx = 0; // reset animation frame for new direction
+            }
+
+            petDiv.style.backgroundImage = `url('${imagePath}')`;
+
+            function updateFrame() {
+                let currentFrame = walkFrames[currentFrameIdx] || walkFrames[0];
+
+                // fallback safety
+                if (!currentFrame) return;
+
+                petDiv.style.width = currentFrame.w + 'px';
+                petDiv.style.height = currentFrame.h + 'px';
+                petDiv.style.backgroundPosition = `-${currentFrame.x}px -${currentFrame.y}px`;
+
+                // Move physically based on current direction string
+                if (currentDirStr === 'down') dogY += speed;
+                if (currentDirStr === 'up') dogY -= speed;
+                if (currentDirStr === 'left') dogX -= speed;
+                if (currentDirStr === 'right') dogX += speed;
+
+                // Make the pet 50% smaller while handling flipping for the left animation
+                if (currentDirStr === 'left') {
+                    // For left, use the 'right' animation frames but flip them horizontally
+                    // and keep the 50% scale
+                    petDiv.style.transform = `scale(-0.5, 0.5)`;
+                    petDiv.style.transformOrigin = '50% 50%';
+                } else {
+                    // Normal orientation, but scaled to 50%
+                    petDiv.style.transform = `scale(0.5, 0.5)`;
+                    petDiv.style.transformOrigin = '50% 50%';
+                }
+
+                // Calculate visual bounding box for accurate edge detection (since scale is 50%)
+                let visualWidth = currentFrame.w * 0.5;
+                let visualHeight = currentFrame.h * 0.5;
+
+                // Centering offset due to scale(0.5) from top-left layout
+                let offsetX = (currentFrame.w - visualWidth) / 2;
+                let offsetY = (currentFrame.h - visualHeight) / 2;
+
+                // Screen Bound Check (keep pet inside the screen based on visual dimensions)
+                if (dogX + offsetX < 0) { dogX = -offsetX; currentDirStr = 'right'; walkFrames = anims.right; }
+                if (dogX - offsetX > window.innerWidth - currentFrame.w) { dogX = window.innerWidth - currentFrame.w + offsetX; currentDirStr = 'left'; walkFrames = anims.right; } // walkFrames set to anims.right for left turn
+                if (dogY + offsetY < 0) { dogY = -offsetY; currentDirStr = 'down'; walkFrames = anims.down; }
+                if (dogY - offsetY > window.innerHeight - currentFrame.h - 40) { dogY = window.innerHeight - currentFrame.h - 40 + offsetY; currentDirStr = 'up'; walkFrames = anims.up; }
+
+                petDiv.style.left = dogX + 'px';
+                petDiv.style.top = dogY + 'px';
+
+                // loop animations based on current array length
+                currentFrameIdx = (currentFrameIdx + 1) % walkFrames.length;
+            }
+
+            // 150ms per frame update (standard walking speed)
+            setInterval(updateFrame, 150);
+
+            // Change direction randomly every 5 seconds
+            setInterval(setRandomDirection, 5000);
+        };
+
+        // When resizing the window re-evaluate Y height so the dog stays on taskbar
+        window.addEventListener('resize', () => {
+            let petBox = petDiv.getBoundingClientRect();
+            petDiv.style.top = (window.innerHeight - petBox.height - 60) + 'px';
+        });
+    </script>
+</body>
+
+</html>
